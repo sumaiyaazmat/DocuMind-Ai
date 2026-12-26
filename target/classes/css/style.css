@@ -1,0 +1,114 @@
+
+/* Main Background */
+.main-background {
+    -fx-background-color: #F5F1E8;
+}
+
+/* Left Branding Panel */
+.branding-panel {
+    -fx-background-color: #263A32;
+}
+
+/* Branding Title */
+.brand-title {
+    -fx-text-fill: #F5F1E8;
+    -fx-font-family: "Georgia";
+    -fx-font-size: 38px;
+    -fx-font-weight: bold;
+}
+
+/* Branding Subtitle */
+.brand-subtitle {
+    -fx-text-fill: #A3B18A;
+    -fx-font-family: "Segoe UI";
+    -fx-font-size: 23px;
+}
+
+/* Branding Description */
+.brand-description {
+    -fx-text-fill: #E6E9E2;
+    -fx-font-family: "Segoe UI";
+    -fx-font-size: 14px;
+}
+
+/* Branding Footer */
+.brand-footer {
+    -fx-text-fill: #A3B18A;
+    -fx-font-family: "Segoe UI";
+    -fx-font-size: 10px;
+    -fx-font-weight: bold;
+}
+
+/* Login Card */
+.login-card {
+    -fx-background-color: white;
+    -fx-background-radius: 16px;
+    -fx-border-color: #D9CBB5;
+    -fx-border-radius: 16px;
+    -fx-effect: dropshadow(
+            gaussian,
+            rgba(38,58,50,0.12),
+            18,
+            0.2,
+            0,
+            5
+    );
+}
+
+/* Login Heading */
+.login-title {
+    -fx-text-fill: #263A32;
+    -fx-font-family: "Georgia";
+    -fx-font-size: 25px;
+    -fx-font-weight: bold;
+}
+
+/* Login Subtitle */
+.login-subtitle {
+    -fx-text-fill: #777777;
+    -fx-font-family: "Segoe UI";
+    -fx-font-size: 12px;
+}
+
+/* Field Labels */
+.field-label {
+    -fx-text-fill: #343A36;
+    -fx-font-family: "Segoe UI";
+    -fx-font-size: 13px;
+    -fx-font-weight: bold;
+}
+
+/* Username and Password Fields */
+.input-field {
+    -fx-background-color: #F5F1E8;
+    -fx-background-radius: 7px;
+    -fx-border-color: #D9CBB5;
+    -fx-border-radius: 7px;
+    -fx-padding: 8px;
+    -fx-font-family: "Segoe UI";
+    -fx-font-size: 13px;
+}
+
+.input-field:focused {
+    -fx-border-color: #263A32;
+    -fx-border-width: 1.5px;
+}
+
+/* Login Button */
+.login-button {
+    -fx-background-color: #263A32;
+    -fx-background-radius: 8px;
+    -fx-text-fill: white;
+    -fx-font-family: "Segoe UI";
+    -fx-font-size: 15px;
+    -fx-font-weight: bold;
+    -fx-cursor: hand;
+}
+
+.login-button:hover {
+    -fx-background-color: #405B49;
+}
+
+.login-button:pressed {
+    -fx-background-color: #1B2B24;
+}

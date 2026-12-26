@@ -1,0 +1,299 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.Cursor?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.ScrollPane?>
+<?import javafx.scene.control.Separator?>
+<?import javafx.scene.control.TextField?>
+<?import javafx.scene.layout.AnchorPane?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.Priority?>
+<?import javafx.scene.layout.Region?>
+<?import javafx.scene.layout.VBox?>
+
+<AnchorPane
+        prefHeight="760.0"
+        prefWidth="1100.0"
+        minHeight="600.0"
+        minWidth="850.0"
+        stylesheets="@../css/chat.css"
+        styleClass="chat-background"
+        fx:controller="com.documind.controller.chatcontroller"
+        xmlns="http://javafx.com/javafx/27.0.1.1"
+        xmlns:fx="http://javafx.com/fxml/1">
+
+    <children>
+
+        <!-- TOP NAVIGATION BAR -->
+
+        <HBox
+                alignment="CENTER_LEFT"
+                layoutX="0.0"
+                layoutY="0.0"
+                prefHeight="75.0"
+                spacing="15.0"
+                styleClass="top-bar"
+                AnchorPane.leftAnchor="0.0"
+                AnchorPane.rightAnchor="0.0"
+                AnchorPane.topAnchor="0.0">
+
+            <padding>
+                <Insets left="35.0" right="25.0"/>
+            </padding>
+
+            <children>
+
+                <Label
+                        text="DocuMind AI"
+                        styleClass="app-logo"/>
+
+                <Region HBox.hgrow="ALWAYS"/>
+
+                <Label
+                        text="Welcome, User"
+                        styleClass="user-label"/>
+
+                <Button
+                        fx:id="logoutButton"
+                        text="Logout"
+                        prefWidth="85.0"
+                        prefHeight="38.0"
+                        onAction="#handleLogout"
+                        styleClass="logout-button">
+
+                    <cursor>
+                        <Cursor fx:constant="HAND"/>
+                    </cursor>
+
+                </Button>
+
+            </children>
+
+        </HBox>
+
+
+        <!-- MAIN CONTENT -->
+
+        <VBox
+                alignment="TOP_CENTER"
+                spacing="12.0"
+                styleClass="main-content"
+                AnchorPane.topAnchor="90.0"
+                AnchorPane.bottomAnchor="15.0"
+                AnchorPane.leftAnchor="60.0"
+                AnchorPane.rightAnchor="60.0">
+
+            <children>
+
+
+                <!-- MAIN HEADING -->
+
+                <Label
+                        text="What would you like to explore?"
+                        styleClass="main-heading"/>
+
+                <Label
+                        text="Upload a document and ask questions about its content."
+                        styleClass="main-subheading"/>
+
+
+                <!-- PDF UPLOAD CARD -->
+
+                <VBox
+                        alignment="CENTER"
+                        prefWidth="750.0"
+                        spacing="10.0"
+                        styleClass="upload-card">
+
+                    <padding>
+                        <Insets top="15.0" bottom="15.0"
+                                left="20.0" right="20.0"/>
+                    </padding>
+
+                    <children>
+
+                        <Label
+                                text="Upload Your Document"
+                                styleClass="section-heading"/>
+
+                        <Label
+                                text="Select a PDF file from your computer to get started."
+                                styleClass="upload-description"/>
+
+                        <Label
+                                text="PDF"
+                                styleClass="pdf-icon"/>
+
+
+                        <!-- BROWSE BUTTON -->
+
+                        <Button
+                                fx:id="browseButton"
+                                text="Browse PDF"
+                                prefWidth="170.0"
+                                prefHeight="40.0"
+                                onAction="#handleBrowsePDF"
+                                styleClass="browse-button">
+
+                            <cursor>
+                                <Cursor fx:constant="HAND"/>
+                            </cursor>
+
+                        </Button>
+
+
+                        <!-- REMOVE DOCUMENT BUTTON -->
+
+                        <Button
+                                fx:id="removeButton"
+                                text="Remove Document"
+                                prefWidth="170.0"
+                                prefHeight="35.0"
+                                onAction="#handleRemovePDF"
+                                disable="true"
+                                styleClass="remove-button">
+
+                            <cursor>
+                                <Cursor fx:constant="HAND"/>
+                            </cursor>
+
+                        </Button>
+
+
+                        <!-- FILE NAME -->
+
+                        <Label
+                                fx:id="fileNameLabel"
+                                text="No document selected"
+                                styleClass="file-name"/>
+
+                        <!-- STATUS -->
+
+                        <Label
+                                fx:id="statusLabel"
+                                text="Upload a PDF to begin"
+                                styleClass="status-label"/>
+
+                    </children>
+
+                </VBox>
+
+
+                <!-- CONVERSATION CARD -->
+
+                <VBox
+                        spacing="8.0"
+                        styleClass="conversation-card"
+                        VBox.vgrow="ALWAYS">
+
+                    <padding>
+                        <Insets top="12.0" bottom="12.0"
+                                left="15.0" right="15.0"/>
+                    </padding>
+
+                    <children>
+
+                        <Label
+                                text="Your Conversation"
+                                styleClass="section-heading"/>
+
+                        <Separator/>
+
+
+                        <!-- CHAT MESSAGES AREA -->
+
+                        <ScrollPane
+                                fx:id="chatScrollPane"
+                                fitToWidth="true"
+                                fitToHeight="false"
+                                hbarPolicy="NEVER"
+                                vbarPolicy="AS_NEEDED"
+                                styleClass="chat-scroll"
+                                VBox.vgrow="ALWAYS">
+
+                            <content>
+
+                                <VBox
+                                        fx:id="messageContainer"
+                                        spacing="12.0"
+                                        prefWidth="650.0"
+                                        styleClass="message-container">
+
+                                    <padding>
+                                        <Insets top="10.0" bottom="10.0"
+                                                left="10.0" right="10.0"/>
+                                    </padding>
+
+                                    <children>
+
+                                        <Label
+                                                text="Your document conversation will appear here."
+                                                wrapText="true"
+                                                styleClass="empty-message"/>
+
+                                    </children>
+
+                                </VBox>
+
+                            </content>
+
+                        </ScrollPane>
+
+                    </children>
+
+                </VBox>
+
+
+                <!-- QUESTION INPUT AREA -->
+
+                <HBox
+                        alignment="CENTER"
+                        spacing="10.0"
+                        styleClass="question-box">
+
+                    <children>
+
+                        <TextField
+                                fx:id="questionField"
+                                promptText="Ask any question about your document..."
+                                prefHeight="45.0"
+                                styleClass="question-field"
+                                disable="true"
+                                onAction="#handleSendMessage"
+                                HBox.hgrow="ALWAYS"/>
+
+                        <Button
+                                fx:id="sendButton"
+                                text="Send"
+                                prefWidth="100.0"
+                                prefHeight="45.0"
+                                onAction="#handleSendMessage"
+                                disable="true"
+                                styleClass="send-button">
+
+                            <cursor>
+                                <Cursor fx:constant="HAND"/>
+                            </cursor>
+
+                        </Button>
+
+                    </children>
+
+                </HBox>
+
+
+                <!-- BOTTOM NOTE -->
+
+                <Label
+                        text="DocuMind AI can make mistakes. Verify important information from your document."
+                        styleClass="bottom-note"/>
+
+            </children>
+
+        </VBox>
+
+    </children>
+
+</AnchorPane>
