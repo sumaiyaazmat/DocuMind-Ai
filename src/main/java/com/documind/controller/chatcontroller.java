@@ -2,7 +2,12 @@
 package com.documind.controller;
 
 import com.documind.document.PdfReader;
+import com.documind.dsa.InvertedIndex;
+import com.documind.dsa.Trie;
+import com.documind.preprocessing.TextProcessor;
+import com.documind.service.DocumentSearchService;
 
+import javafx.application.Platform;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Parent;
@@ -18,6 +23,7 @@ import java.util.ArrayList;
 
 public class chatcontroller {
 
+    // FXML Components
     @FXML
     private Button logoutButton;
 
@@ -42,17 +48,27 @@ public class chatcontroller {
     @FXML
     private VBox messageContainer;
 
-    // Selected PDF file
+    @FXML
+    private ScrollPane chatScrollPane;
+
+
+    // Document Variables
     private File selectedPDF;
 
-    // Extracted text of every PDF page
-    private ArrayList<String> extractedPages = new ArrayList<>();
+    private ArrayList<String> extractedPages =
+            new ArrayList<>();
+
+    private InvertedIndex invertedIndex;
+
+    // Trie for Autocomplete
+    private Trie trie = new Trie();
+
+    // Search Service
+    private DocumentSearchService searchService =
+            new DocumentSearchService();
 
 
-    // ==========================================
-    // 1. UPLOAD AND READ PDF
-    // ==========================================
-
+    // Upload PDF
     @FXML
     private void handleBrowsePDF() {
 
@@ -66,110 +82,104 @@ public class chatcontroller {
                 )
         );
 
-        Stage stage = (Stage) browseButton.getScene().getWindow();
+        File file = fileChooser.showOpenDialog(
+                browseButton.getScene().getWindow()
+        );
 
-        File file = fileChooser.showOpenDialog(stage);
+        if (file == null) {
+            return;
+        }
 
-        if (file != null) {
+        try {
 
-            try {
+            // Extract PDF pages
+            ArrayList<String> pages =
+                    PdfReader.extractPages(file);
 
-                // Extract text from PDF
-                ArrayList<String> pages =
-                        PdfReader.extractPages(file);
+            // Check readable text
+            boolean hasText = false;
 
-                // Check if PDF contains readable text
-                boolean hasText = false;
+            for (String page : pages) {
 
-                for (String page : pages) {
-
-                    if (!page.isBlank()) {
-
-                        hasText = true;
-                        break;
-                    }
+                if (page != null && !page.isBlank()) {
+                    hasText = true;
+                    break;
                 }
+            }
 
-                if (!hasText) {
-
-                    selectedPDF = null;
-                    extractedPages.clear();
-
-                    fileNameLabel.setText("No document selected");
-
-                    statusLabel.setText(
-                            "No readable text found in this PDF."
-                    );
-
-                    questionField.setDisable(true);
-                    sendButton.setDisable(true);
-                    removeButton.setDisable(true);
-
-                    showAlert(
-                            Alert.AlertType.WARNING,
-                            "Empty PDF",
-                            "This PDF does not contain readable text. " +
-                                    "It may be a scanned document."
-                    );
-
-                    return;
-                }
-
-                // Save selected file and extracted pages
-                selectedPDF = file;
-                extractedPages = pages;
-                for (int i = 0; i < extractedPages.size(); i++) {
-
-                    System.out.println("PAGE " + (i + 1));
-
-                    System.out.println(extractedPages.get(i));
-
-                    System.out.println("----------------------");
-                }
-
-                // Update UI
-                fileNameLabel.setText(file.getName());
-
-                statusLabel.setText(
-                        "PDF processed successfully! Total pages: "
-                                + extractedPages.size()
-                );
-
-                removeButton.setDisable(false);
-                questionField.setDisable(false);
-                sendButton.setDisable(false);
-
-                // Clear previous conversation
-                messageContainer.getChildren().clear();
-
-                Label welcomeMessage = new Label(
-                        "Your document is ready! Ask any question " +
-                                "about your uploaded PDF."
-                );
-
-                welcomeMessage.setWrapText(true);
-                welcomeMessage.getStyleClass().add("empty-message");
-
-                messageContainer.getChildren().add(welcomeMessage);
-
-            } catch (IOException e) {
-
-                e.printStackTrace();
+            if (!hasText) {
 
                 showAlert(
-                        Alert.AlertType.ERROR,
-                        "PDF Error",
-                        "Unable to read PDF: " + e.getMessage()
+                        "Invalid PDF",
+                        "This PDF does not contain readable text."
                 );
+
+                return;
             }
+
+            // Store PDF information
+            selectedPDF = file;
+
+            extractedPages = pages;
+
+            // Build Inverted Index
+            invertedIndex = new InvertedIndex();
+
+            invertedIndex.buildIndex(extractedPages);
+
+
+            // Build Trie from PDF words
+            trie = new Trie();
+
+            for (String page : extractedPages) {
+
+                ArrayList<String> words =
+                        TextProcessor.tokenize(page);
+
+                for (String word : words) {
+                    trie.insert(word);
+                }
+            }
+
+
+            // Temporary Trie Test
+            System.out.println(
+                    "Trie Suggestions: " +
+                            trie.autocomplete("mach")
+            );
+
+
+            // Update UI
+            fileNameLabel.setText(file.getName());
+
+            statusLabel.setText(
+                    "PDF uploaded and indexed successfully!"
+            );
+
+            questionField.setDisable(false);
+
+            sendButton.setDisable(false);
+
+            removeButton.setDisable(false);
+
+            addSystemMessage(
+                    "Your document has been uploaded successfully. " +
+                            "You can now ask questions about it."
+            );
+
+        } catch (IOException e) {
+
+            showAlert(
+                    "Upload Error",
+                    "Unable to read PDF: " + e.getMessage()
+            );
+
+            e.printStackTrace();
         }
     }
 
 
-    // ==========================================
-    // 2. REMOVE PDF
-    // ==========================================
-
+    // Remove PDF
     @FXML
     private void handleRemovePDF() {
 
@@ -177,36 +187,32 @@ public class chatcontroller {
 
         extractedPages.clear();
 
+        invertedIndex = null;
+
+        // Reset Trie
+        trie = new Trie();
+
         fileNameLabel.setText("No document selected");
 
         statusLabel.setText(
-                "Please upload a PDF to begin."
+                "Upload a PDF to get started."
         );
 
-        removeButton.setDisable(true);
-
         questionField.clear();
+
         questionField.setDisable(true);
 
         sendButton.setDisable(true);
 
-        messageContainer.getChildren().clear();
+        removeButton.setDisable(true);
 
-        Label emptyMessage = new Label(
-                "Your document conversation will appear here."
+        addSystemMessage(
+                "Document removed. Please upload another PDF."
         );
-
-        emptyMessage.setWrapText(true);
-        emptyMessage.getStyleClass().add("empty-message");
-
-        messageContainer.getChildren().add(emptyMessage);
     }
 
 
-    // ==========================================
-    // 3. SEND QUESTION
-    // ==========================================
-
+    // Send Question
     @FXML
     private void handleSendMessage() {
 
@@ -216,77 +222,130 @@ public class chatcontroller {
             return;
         }
 
-        if (selectedPDF == null || extractedPages.isEmpty()) {
+        if (selectedPDF == null || invertedIndex == null) {
 
-            statusLabel.setText(
+            showAlert(
+                    "No Document",
                     "Please upload a PDF first."
             );
 
             return;
         }
 
-        // Remove initial empty message
-        if (messageContainer.getChildren().size() == 1
-                && messageContainer.getChildren().get(0)
-                instanceof Label) {
-
-            Label firstLabel =
-                    (Label) messageContainer.getChildren().get(0);
-
-            if (firstLabel.getStyleClass().contains("empty-message")) {
-
-                messageContainer.getChildren().clear();
-            }
-        }
-
         // Display user's question
-        Label userMessage = new Label(
-                "You: " + question
-        );
-
-        userMessage.setWrapText(true);
-        userMessage.setMaxWidth(570);
-
-        userMessage.setStyle(
-                "-fx-background-color: #E8EDE2;" +
-                        "-fx-padding: 12px;" +
-                        "-fx-background-radius: 10px;" +
-                        "-fx-text-fill: #263A32;" +
-                        "-fx-font-size: 13px;"
-        );
-
-        messageContainer.getChildren().add(userMessage);
-
-
-        // Temporary AI response
-        Label aiMessage = new Label(
-                "DocuMind AI: Your question has been received. " +
-                        "Your PDF contains " + extractedPages.size() +
-                        " pages. The AI question-answering backend " +
-                        "will be connected in the next stage."
-        );
-
-        aiMessage.setWrapText(true);
-        aiMessage.setMaxWidth(570);
-
-        aiMessage.setStyle(
-                "-fx-background-color: #F5F1E8;" +
-                        "-fx-padding: 12px;" +
-                        "-fx-background-radius: 10px;" +
-                        "-fx-text-fill: #343A36;" +
-                        "-fx-font-size: 13px;"
-        );
-
-        messageContainer.getChildren().add(aiMessage);
+        addUserMessage(question);
 
         questionField.clear();
+
+        try {
+
+            // Search using Inverted Index, KMP and MaxHeap
+            ArrayList<String> results =
+                    searchService.search(
+                            extractedPages,
+                            invertedIndex,
+                            question
+                    );
+
+            // Display results
+            for (String result : results) {
+
+                addResultMessage(result);
+            }
+
+        } catch (Exception e) {
+
+            addSystemMessage(
+                    "An error occurred while searching the document."
+            );
+
+            e.printStackTrace();
+        }
     }
 
 
-    // ==========================================
-    // 4. LOGOUT
-    // ==========================================
+    // Display User Message
+    private void addUserMessage(String message) {
 
+        Label messageLabel = new Label(message);
+
+        messageLabel.setWrapText(true);
+
+        messageLabel.setMaxWidth(850);
+
+        messageLabel.setStyle(
+                "-fx-background-color: #A3B18A;" +
+                        "-fx-text-fill: #263A32;" +
+                        "-fx-padding: 12;" +
+                        "-fx-background-radius: 12;" +
+                        "-fx-font-size: 14px;"
+        );
+
+        messageContainer.getChildren().add(messageLabel);
+
+        scrollToBottom();
+    }
+
+
+    // Display Search Results
+    private void addResultMessage(String message) {
+
+        Label resultLabel = new Label(message);
+
+        resultLabel.setWrapText(true);
+
+        resultLabel.setMaxWidth(850);
+
+        resultLabel.setStyle(
+                "-fx-background-color: #F5F1E8;" +
+                        "-fx-text-fill: #343A36;" +
+                        "-fx-padding: 14;" +
+                        "-fx-background-radius: 10;" +
+                        "-fx-font-size: 13px;"
+        );
+
+        messageContainer.getChildren().add(resultLabel);
+
+        scrollToBottom();
+    }
+
+
+    // Display System Message
+    private void addSystemMessage(String message) {
+
+        Label systemLabel = new Label(message);
+
+        systemLabel.setWrapText(true);
+
+        systemLabel.setMaxWidth(850);
+
+        systemLabel.setStyle(
+                "-fx-background-color: #FFFFFF;" +
+                        "-fx-text-fill: #526052;" +
+                        "-fx-padding: 12;" +
+                        "-fx-background-radius: 10;" +
+                        "-fx-font-size: 13px;"
+        );
+
+        messageContainer.getChildren().add(systemLabel);
+
+        scrollToBottom();
+    }
+
+
+    // Scroll Chat to Bottom
+    private void scrollToBottom() {
+
+        if (chatScrollPane != null) {
+
+            Platform.runLater(
+                    () -> chatScrollPane.setVvalue(1.0)
+            );
+        }
+    }
+
+
+    // Logout
     @FXML
     private void handleLogout() {
 
@@ -298,45 +357,43 @@ public class chatcontroller {
 
             Parent root = loader.load();
 
-            Stage stage = (Stage) logoutButton.getScene().getWindow();
+            Stage stage = (Stage) logoutButton
+                    .getScene()
+                    .getWindow();
 
-            Scene scene = new Scene(root, 850, 550);
+            Scene scene = new Scene(root);
 
             stage.setScene(scene);
 
-            stage.setTitle("DocuMind AI - Login");
+            stage.setTitle("DocuMind");
 
-            stage.centerOnScreen();
+            stage.show();
 
         } catch (IOException e) {
 
-            e.printStackTrace();
-
             showAlert(
-                    Alert.AlertType.ERROR,
                     "Logout Error",
-                    "Unable to open login screen."
+                    "Unable to return to login screen."
             );
+
+            e.printStackTrace();
         }
     }
 
 
-    // ==========================================
-    // 5. ALERT METHOD
-    // ==========================================
+    // Alert Helper
+    private void showAlert(String title, String message) {
 
-    private void showAlert(
-            Alert.AlertType type,
-            String title,
-            String message) {
-
-        Alert alert = new Alert(type);
+        Alert alert = new Alert(
+                Alert.AlertType.INFORMATION
+        );
 
         alert.setTitle(title);
+
         alert.setHeaderText(null);
+
         alert.setContentText(message);
 
         alert.showAndWait();
     }
-
 }
