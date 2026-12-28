@@ -39,7 +39,12 @@
     -fx-font-weight: bold;
 }
 
-/* Login Card */
+/* Right Login Pane */
+.login-pane {
+    -fx-background-color: #F5F1E8;
+}
+
+/* Authentication Card */
 .login-card {
     -fx-background-color: white;
     -fx-background-radius: 16px;
@@ -55,7 +60,7 @@
     );
 }
 
-/* Login Heading */
+/* Authentication Heading */
 .login-title {
     -fx-text-fill: #263A32;
     -fx-font-family: "Georgia";
@@ -63,7 +68,7 @@
     -fx-font-weight: bold;
 }
 
-/* Login Subtitle */
+/* Subtitle */
 .login-subtitle {
     -fx-text-fill: #777777;
     -fx-font-family: "Segoe UI";
@@ -78,7 +83,7 @@
     -fx-font-weight: bold;
 }
 
-/* Username and Password Fields */
+/* Input Fields */
 .input-field {
     -fx-background-color: #F5F1E8;
     -fx-background-radius: 7px;
@@ -94,13 +99,13 @@
     -fx-border-width: 1.5px;
 }
 
-/* Login Button */
+/* Main Button */
 .login-button {
     -fx-background-color: #263A32;
     -fx-background-radius: 8px;
     -fx-text-fill: white;
     -fx-font-family: "Segoe UI";
-    -fx-font-size: 15px;
+    -fx-font-size: 14px;
     -fx-font-weight: bold;
     -fx-cursor: hand;
 }
@@ -111,4 +116,40 @@
 
 .login-button:pressed {
     -fx-background-color: #1B2B24;
+}
+
+/* Login / Signup Switch Text */
+.switch-text {
+    -fx-text-fill: #777777;
+    -fx-font-family: "Segoe UI";
+    -fx-font-size: 11px;
+}
+
+/* Login / Signup Switch Button */
+.text-button {
+    -fx-background-color: transparent;
+    -fx-text-fill: #405B49;
+    -fx-font-family: "Segoe UI";
+    -fx-font-size: 12px;
+    -fx-font-weight: bold;
+    -fx-padding: 3px;
+    -fx-cursor: hand;
+}
+
+.text-button:hover {
+    -fx-text-fill: #263A32;
+    -fx-underline: true;
+}
+
+/* API Response Messages */
+.auth-message {
+    -fx-font-family: "Segoe UI";
+    -fx-font-size: 11px;
+    -fx-wrap-text: true;
+}
+
+/* Disabled Buttons */
+.login-button:disabled {
+    -fx-opacity: 0.65;
+    -fx-cursor: wait;
 }

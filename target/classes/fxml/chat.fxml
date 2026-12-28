@@ -40,7 +40,9 @@
             <children>
                 <Label text="DocuMind AI" styleClass="app-logo"/>
                 <Region HBox.hgrow="ALWAYS"/>
-                <Label text="Welcome, User" styleClass="user-label"/>
+                <Label fx:id="userLabel"
+                       text="Welcome, User"
+                       styleClass="user-label"/>
                 <Button fx:id="logoutButton"
                         text="Logout"
                         prefWidth="85.0"

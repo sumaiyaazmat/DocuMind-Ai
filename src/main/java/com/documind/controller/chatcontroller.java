@@ -7,7 +7,11 @@ import com.documind.dsa.Trie;
 import com.documind.preprocessing.TextProcessor;
 import com.documind.service.DocumentSearchService;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
 import javafx.application.Platform;
+import javafx.concurrent.Task;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Parent;
@@ -19,11 +23,16 @@ import javafx.stage.Stage;
 
 import java.io.File;
 import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Map;
 
 public class chatcontroller {
 
-    // FXML Components
     @FXML
     private Button logoutButton;
 
@@ -53,22 +62,38 @@ public class chatcontroller {
 
 
     // Document Variables
+
     private File selectedPDF;
 
-    private ArrayList<String> extractedPages =
-            new ArrayList<>();
+    private ArrayList<String> extractedPages = new ArrayList<>();
 
     private InvertedIndex invertedIndex;
 
-    // Trie for Autocomplete
     private Trie trie = new Trie();
 
-    // Search Service
     private DocumentSearchService searchService =
             new DocumentSearchService();
 
 
+    // HTTP Client for Python Backend
+
+    private final HttpClient httpClient = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(10))
+            .build();
+
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
+    private static final String API_URL =
+            "http://127.0.0.1:8000/ask";
+
+    @FXML
+    private Label userLabel;
+
+    public void setUserName(String name) {
+        userLabel.setText("Welcome, " + name);
+    }
     // Upload PDF
+
     @FXML
     private void handleBrowsePDF() {
 
@@ -92,11 +117,9 @@ public class chatcontroller {
 
         try {
 
-            // Extract PDF pages
             ArrayList<String> pages =
                     PdfReader.extractPages(file);
 
-            // Check readable text
             boolean hasText = false;
 
             for (String page : pages) {
@@ -117,18 +140,19 @@ public class chatcontroller {
                 return;
             }
 
-            // Store PDF information
             selectedPDF = file;
 
             extractedPages = pages;
 
             // Build Inverted Index
+
             invertedIndex = new InvertedIndex();
 
             invertedIndex.buildIndex(extractedPages);
 
 
-            // Build Trie from PDF words
+            // Build Trie
+
             trie = new Trie();
 
             for (String page : extractedPages) {
@@ -141,8 +165,6 @@ public class chatcontroller {
                 }
             }
 
-
-            // Temporary Trie Test
             System.out.println(
                     "Trie Suggestions: " +
                             trie.autocomplete("mach")
@@ -150,6 +172,7 @@ public class chatcontroller {
 
 
             // Update UI
+
             fileNameLabel.setText(file.getName());
 
             statusLabel.setText(
@@ -180,6 +203,7 @@ public class chatcontroller {
 
 
     // Remove PDF
+
     @FXML
     private void handleRemovePDF() {
 
@@ -189,7 +213,6 @@ public class chatcontroller {
 
         invertedIndex = null;
 
-        // Reset Trie
         trie = new Trie();
 
         fileNameLabel.setText("No document selected");
@@ -213,6 +236,7 @@ public class chatcontroller {
 
 
     // Send Question
+
     @FXML
     private void handleSendMessage() {
 
@@ -232,14 +256,22 @@ public class chatcontroller {
             return;
         }
 
-        // Display user's question
         addUserMessage(question);
 
         questionField.clear();
 
+        // Prevent multiple requests
+
+        sendButton.setDisable(true);
+
+        questionField.setDisable(true);
+
+        statusLabel.setText("Generating AI answer...");
+
         try {
 
-            // Search using Inverted Index, KMP and MaxHeap
+            // Retrieve relevant PDF content using DSA
+
             ArrayList<String> results =
                     searchService.search(
                             extractedPages,
@@ -247,24 +279,173 @@ public class chatcontroller {
                             question
                     );
 
-            // Display results
+            if (results.isEmpty()) {
+
+                addSystemMessage(
+                        "No relevant information was found " +
+                                "in the uploaded document."
+                );
+
+                sendButton.setDisable(false);
+
+                questionField.setDisable(false);
+
+                statusLabel.setText("Ready");
+
+                return;
+            }
+
+            // Prepare context for Llama
+
+            StringBuilder contextBuilder = new StringBuilder();
+
             for (String result : results) {
 
-                addResultMessage(result);
+                contextBuilder.append(result);
+                contextBuilder.append("\n\n");
             }
+
+            String context = contextBuilder.toString();
+
+            // Call Python API in background
+
+            Task<String> aiTask = new Task<>() {
+
+                @Override
+                protected String call() throws Exception {
+
+                    return getAIAnswer(question, context);
+                }
+            };
+
+
+            aiTask.setOnSucceeded(event -> {
+
+                String answer = aiTask.getValue();
+
+                addResultMessage(answer);
+
+                // Display retrieved sources and page references
+
+                addSystemMessage(
+                        "Retrieved document sources:\n\n" + context
+                );
+
+                sendButton.setDisable(false);
+
+                questionField.setDisable(false);
+
+                statusLabel.setText("Ready");
+
+                questionField.requestFocus();
+            });
+
+
+            aiTask.setOnFailed(event -> {
+
+                Throwable error = aiTask.getException();
+
+                addSystemMessage(
+                        "Unable to generate AI answer: " +
+                                error.getMessage()
+                );
+
+                sendButton.setDisable(false);
+
+                questionField.setDisable(false);
+
+                statusLabel.setText("AI request failed");
+
+                error.printStackTrace();
+            });
+
+
+            Thread thread = new Thread(aiTask);
+
+            thread.setDaemon(true);
+
+            thread.start();
 
         } catch (Exception e) {
 
             addSystemMessage(
-                    "An error occurred while searching the document."
+                    "An error occurred while retrieving document content."
             );
+
+            sendButton.setDisable(false);
+
+            questionField.setDisable(false);
+
+            statusLabel.setText("Search failed");
 
             e.printStackTrace();
         }
     }
 
 
+    // Connect Java with FastAPI and Ollama
+
+    private String getAIAnswer(
+            String question,
+            String context
+    ) throws Exception {
+
+        // Create JSON request body
+
+        String requestBody = objectMapper.writeValueAsString(
+                Map.of(
+                        "question", question,
+                        "context", context
+                )
+        );
+
+        // Create HTTP request
+
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create(API_URL))
+                .header("Content-Type", "application/json")
+                .timeout(Duration.ofSeconds(180))
+                .POST(
+                        HttpRequest.BodyPublishers.ofString(requestBody)
+                )
+                .build();
+
+        // Send request to Python backend
+
+        HttpResponse<String> response = httpClient.send(
+                request,
+                HttpResponse.BodyHandlers.ofString()
+        );
+
+        if (response.statusCode() != 200) {
+
+            throw new IOException(
+                    "Backend Error (" +
+                            response.statusCode() +
+                            "): " + response.body()
+            );
+        }
+
+        // Read JSON response
+
+        JsonNode jsonResponse =
+                objectMapper.readTree(response.body());
+
+        JsonNode answerNode = jsonResponse.get("answer");
+
+        if (answerNode == null || answerNode.isNull()) {
+
+            throw new IOException(
+                    "AI answer was not received from backend."
+            );
+        }
+
+        return answerNode.asText();
+    }
+
+
     // Display User Message
+
     private void addUserMessage(String message) {
 
         Label messageLabel = new Label(message);
@@ -287,7 +468,8 @@ public class chatcontroller {
     }
 
 
-    // Display Search Results
+    // Display AI Answer
+
     private void addResultMessage(String message) {
 
         Label resultLabel = new Label(message);
@@ -311,6 +493,7 @@ public class chatcontroller {
 
 
     // Display System Message
+
     private void addSystemMessage(String message) {
 
         Label systemLabel = new Label(message);
@@ -334,6 +517,7 @@ public class chatcontroller {
 
 
     // Scroll Chat to Bottom
+
     private void scrollToBottom() {
 
         if (chatScrollPane != null) {
@@ -346,6 +530,7 @@ public class chatcontroller {
 
 
     // Logout
+
     @FXML
     private void handleLogout() {
 
@@ -382,6 +567,7 @@ public class chatcontroller {
 
 
     // Alert Helper
+
     private void showAlert(String title, String message) {
 
         Alert alert = new Alert(
