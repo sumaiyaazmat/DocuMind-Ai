@@ -6,185 +6,214 @@ import com.documind.dsa.KMPAlgorithm;
 import com.documind.dsa.MaxHeap;
 import com.documind.preprocessing.TextProcessor;
 
+import java.io.File;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.Set;
 
 public class DocumentSearchService {
 
-    private KMPAlgorithm kmp;
-
-    public DocumentSearchService() {
-        kmp = new KMPAlgorithm();
-    }
+    private final KMPAlgorithm kmpAlgorithm =
+            new KMPAlgorithm();
 
     public ArrayList<String> search(
-            ArrayList<String> pages,
+            ArrayList<String> sections,
             InvertedIndex invertedIndex,
-            String question) {
+            String question,
+            File documentFile) {
 
         ArrayList<String> results = new ArrayList<>();
 
-        // Step 1: Tokenize user's question
+        // Step 1: Validate input
+        if (sections == null || sections.isEmpty()
+                || invertedIndex == null
+                || question == null
+                || question.trim().isEmpty()) {
+
+            results.add("No relevant information found.");
+            return results;
+        }
+
+        // Step 2: Tokenize question
         ArrayList<String> queryWords =
                 TextProcessor.tokenize(question);
 
         if (queryWords.isEmpty()) {
-            results.add("Please enter a valid search question.");
+            results.add("No relevant information found.");
             return results;
         }
 
-        // Step 2: Find candidate pages using Inverted Index
-        ArrayList<Integer> candidatePages = new ArrayList<>();
+        // Step 3: Retrieve candidate sections
+        // using Inverted Index
+        Set<Integer> candidateSections =
+                new LinkedHashSet<>();
 
         for (String word : queryWords) {
 
-            ArrayList<Integer> matchingPages =
+            ArrayList<Integer> matchingSections =
                     invertedIndex.searchWord(word);
 
-            for (int pageNumber : matchingPages) {
-
-                if (!candidatePages.contains(pageNumber)) {
-                    candidatePages.add(pageNumber);
-                }
+            if (matchingSections != null) {
+                candidateSections.addAll(matchingSections);
             }
         }
 
-        if (candidatePages.isEmpty()) {
-            results.add("No relevant information found in this PDF.");
+        if (candidateSections.isEmpty()) {
+            results.add("No relevant information found.");
             return results;
         }
 
-        // Step 3: Calculate relevance score and insert into MaxHeap
+        // Step 4: Initialize Max Heap
         MaxHeap maxHeap = new MaxHeap();
 
-        for (int pageNumber : candidatePages) {
+        // Step 5: Detect document reference type
+        String extension = "";
 
-            String pageText = pages.get(pageNumber - 1);
+        if (documentFile != null) {
 
-            // Count keyword frequency
-            ArrayList<String> pageWords =
-                    TextProcessor.tokenize(pageText);
+            String name = documentFile.getName();
 
-            int keywordScore = 0;
+            int dotIndex = name.lastIndexOf('.');
 
-            for (String queryWord : queryWords) {
-
-                for (String pageWord : pageWords) {
-
-                    if (queryWord.equals(pageWord)) {
-                        keywordScore++;
-                    }
-                }
+            if (dotIndex != -1) {
+                extension = name.substring(dotIndex + 1)
+                        .toLowerCase();
             }
-
-            // Count exact phrase occurrences using KMP
-            int phraseOccurrences =
-                    countPhraseOccurrences(pageText, question);
-
-            // Give extra weight to exact phrase matches
-            int finalScore =
-                    keywordScore + (phraseOccurrences * 5);
-
-            maxHeap.insert(pageNumber, finalScore);
         }
 
-        // Step 4: Extract pages in descending score order
-        while (!maxHeap.isEmpty()) {
+        String referenceType;
 
-            MaxHeap.HeapNode node = maxHeap.extractMax();
+        switch (extension) {
 
-            int pageNumber = node.getPageNumber();
-            int score = node.getScore();
+            case "pdf":
+                referenceType = "Page";
+                break;
 
-            String pageText = pages.get(pageNumber - 1);
+            case "pptx":
+                referenceType = "Slide";
+                break;
 
-            String content =
-                    getMatchingLines(pageText, question);
+            default:
+                referenceType = "Section";
+                break;
+        }
 
-            // If exact phrase is not found, show full page text
-            if (content.isBlank()) {
-                content = pageText.trim();
+        // Step 6: Clean question for phrase matching
+        String cleanedQuestion =
+                TextProcessor.cleanText(question);
+
+        // Step 7: Calculate relevance score
+        for (int sectionNumber : candidateSections) {
+
+            int index = sectionNumber - 1;
+
+            if (index < 0 || index >= sections.size()) {
+                continue;
             }
 
+            String content = sections.get(index);
+
+            if (content == null || content.trim().isEmpty()) {
+                continue;
+            }
+
+            String cleanedContent =
+                    TextProcessor.cleanText(content);
+
+            int score = 0;
+
+            // Keyword frequency scoring
+            for (String word : queryWords) {
+
+                score += countWordFrequency(
+                        cleanedContent,
+                        word
+                );
+            }
+
+            // KMP exact phrase matching
+            if (!cleanedQuestion.isEmpty()) {
+
+                ArrayList<Integer> phrasePositions =
+                        kmpAlgorithm.search(
+                                cleanedContent,
+                                cleanedQuestion
+                        );
+
+                int phraseMatches = phrasePositions.size();
+
+                score += phraseMatches * 5;
+            }
+
+            // Insert section number and score
+            if (score > 0) {
+
+                maxHeap.insert(sectionNumber, score);
+            }
+        }
+
+        // Step 8: Extract ranked results
+        while (!maxHeap.isEmpty()) {
+
+            MaxHeap.HeapNode node =
+                    maxHeap.extractMax();
+
+            if (node == null) {
+                break;
+            }
+
+            int sectionNumber = node.getPageNumber();
+
+            int score = node.getScore();
+
+            int index = sectionNumber - 1;
+
+            if (index < 0 || index >= sections.size()) {
+                continue;
+            }
+
+            String content = sections.get(index);
+
             String result =
-                    "Page " + pageNumber +
-                            " | Relevance Score: " + score +
-                            "\n" + content;
+                    referenceType + " " + sectionNumber
+                            + " | Relevance Score: " + score
+                            + "\n\n"
+                            + content;
 
             results.add(result);
+        }
+
+        // Step 9: Return result
+        if (results.isEmpty()) {
+
+            results.add("No relevant information found.");
         }
 
         return results;
     }
 
-    // Count exact phrase occurrences using KMP
-    private int countPhraseOccurrences(
-            String pageText,
-            String phrase) {
+    // Count exact keyword frequency
+    private int countWordFrequency(
+            String content,
+            String word) {
 
-        String cleanPhrase = TextProcessor.cleanText(phrase);
+        if (content == null || word == null
+                || word.isEmpty()) {
 
-        if (cleanPhrase.isEmpty()) {
             return 0;
         }
 
-        String pattern = " " + cleanPhrase + " ";
+        String[] words = content.split("\\s+");
 
-        int totalOccurrences = 0;
+        int count = 0;
 
-        String[] lines = pageText.split("\\R");
+        for (String currentWord : words) {
 
-        for (String line : lines) {
-
-            String cleanLine = TextProcessor.cleanText(line);
-
-            String text = " " + cleanLine + " ";
-
-            ArrayList<Integer> positions =
-                    kmp.search(text, pattern);
-
-            totalOccurrences += positions.size();
-        }
-
-        return totalOccurrences;
-    }
-
-    // Return only the lines containing the exact phrase
-    private String getMatchingLines(
-            String pageText,
-            String phrase) {
-
-        String cleanPhrase = TextProcessor.cleanText(phrase);
-
-        if (cleanPhrase.isEmpty()) {
-            return "";
-        }
-
-        String pattern = " " + cleanPhrase + " ";
-
-        StringBuilder matchingLines = new StringBuilder();
-
-        String[] lines = pageText.split("\\R");
-
-        for (int i = 0; i < lines.length; i++) {
-
-            String cleanLine = TextProcessor.cleanText(lines[i]);
-
-            String text = " " + cleanLine + " ";
-
-            ArrayList<Integer> positions =
-                    kmp.search(text, pattern);
-
-            if (!positions.isEmpty()) {
-
-                matchingLines.append("Line ")
-                        .append(i + 1)
-                        .append(": ")
-                        .append(lines[i].trim())
-                        .append("\n");
+            if (currentWord.equals(word)) {
+                count++;
             }
         }
 
-        return matchingLines.toString();
+        return count;
     }
 }
-

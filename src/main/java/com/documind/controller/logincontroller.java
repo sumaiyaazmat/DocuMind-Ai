@@ -1,4 +1,3 @@
-
 package com.documind.controller;
 
 import javafx.application.Platform;
@@ -38,6 +37,12 @@ public class logincontroller {
     private PasswordField passwordField;
 
     @FXML
+    private TextField passwordVisibleField;
+
+    @FXML
+    private Button toggleLoginPasswordBtn;
+
+    @FXML
     private Button loginButton;
 
     @FXML
@@ -55,7 +60,19 @@ public class logincontroller {
     private PasswordField signupPasswordField;
 
     @FXML
+    private TextField signupPasswordVisibleField;
+
+    @FXML
+    private Button toggleSignupPasswordBtn;
+
+    @FXML
     private PasswordField confirmPasswordField;
+
+    @FXML
+    private TextField confirmPasswordVisibleField;
+
+    @FXML
+    private Button toggleConfirmPasswordBtn;
 
     @FXML
     private Button signupButton;
@@ -72,10 +89,71 @@ public class logincontroller {
     private VBox signupForm;
 
 
+    // ---------------- INITIALIZATION ----------------
+
+    @FXML
+    public void initialize() {
+        bindPasswordField(passwordField, passwordVisibleField);
+        bindPasswordField(signupPasswordField, signupPasswordVisibleField);
+        bindPasswordField(confirmPasswordField, confirmPasswordVisibleField);
+    }
+
+    private void bindPasswordField(PasswordField hiddenField, TextField visibleField) {
+        if (hiddenField != null && visibleField != null) {
+            visibleField.textProperty().bindBidirectional(hiddenField.textProperty());
+        }
+    }
+
+    private void setPasswordVisibility(
+            PasswordField hiddenField,
+            TextField visibleField,
+            Button toggleBtn,
+            boolean show) {
+
+        if (hiddenField == null || visibleField == null || toggleBtn == null) {
+            return;
+        }
+
+        visibleField.setVisible(show);
+        visibleField.setManaged(show);
+
+        hiddenField.setVisible(!show);
+        hiddenField.setManaged(!show);
+
+        toggleBtn.setText(show ? "Hide" : "Show");
+    }
+
+    @FXML
+    private void toggleLoginPassword() {
+        boolean show = !passwordVisibleField.isVisible();
+        setPasswordVisibility(passwordField, passwordVisibleField, toggleLoginPasswordBtn, show);
+    }
+
+    @FXML
+    private void toggleSignupPassword() {
+        boolean show = !signupPasswordVisibleField.isVisible();
+        setPasswordVisibility(signupPasswordField, signupPasswordVisibleField, toggleSignupPasswordBtn, show);
+    }
+
+    @FXML
+    private void toggleConfirmPassword() {
+        boolean show = !confirmPasswordVisibleField.isVisible();
+        setPasswordVisibility(confirmPasswordField, confirmPasswordVisibleField, toggleConfirmPasswordBtn, show);
+    }
+
+    private void resetAllPasswordToggles() {
+        setPasswordVisibility(passwordField, passwordVisibleField, toggleLoginPasswordBtn, false);
+        setPasswordVisibility(signupPasswordField, signupPasswordVisibleField, toggleSignupPasswordBtn, false);
+        setPasswordVisibility(confirmPasswordField, confirmPasswordVisibleField, toggleConfirmPasswordBtn, false);
+    }
+
+
     // ---------------- FORM SWITCHING ----------------
 
     @FXML
     private void showSignup() {
+
+        resetAllPasswordToggles();
 
         loginForm.setVisible(false);
         loginForm.setManaged(false);
@@ -90,6 +168,8 @@ public class logincontroller {
 
     @FXML
     private void showLogin() {
+
+        resetAllPasswordToggles();
 
         signupForm.setVisible(false);
         signupForm.setManaged(false);
@@ -391,23 +471,32 @@ public class logincontroller {
 
     // ---------------- OPEN CHAT SCREEN ----------------
 
+
     private void openChatScreen(String fullName) {
 
         try {
 
-            FXMLLoader loader = new FXMLLoader(
-                    getClass().getResource("/fxml/chat.fxml")
-            );
+            var chatFXML = getClass().getResource("/fxml/chat.fxml");
+
+            if (chatFXML == null) {
+                throw new IOException(
+                        "chat.fxml not found at /fxml/chat.fxml"
+                );
+            }
+
+            FXMLLoader loader = new FXMLLoader(chatFXML);
 
             Parent root = loader.load();
 
-            // Pass registered name to Chat Controller
-            Object controller = loader.getController();
+            chatcontroller controller = loader.getController();
 
-            if (controller instanceof chatcontroller) {
-
-                ((chatcontroller) controller).setUserName(fullName);
+            if (controller == null) {
+                throw new RuntimeException(
+                        "Chat controller could not be initialized."
+                );
             }
+
+            controller.setUserName(fullName);
 
             Stage stage = (Stage) usernameField
                     .getScene()
@@ -419,7 +508,7 @@ public class logincontroller {
             stage.setTitle("DocuMind AI - Chat");
             stage.centerOnScreen();
 
-        } catch (IOException error) {
+        } catch (Exception error) {
 
             error.printStackTrace();
 
@@ -427,10 +516,14 @@ public class logincontroller {
 
             alert.setTitle("Chat Screen Error");
             alert.setHeaderText("Unable to open Chat Screen");
-            alert.setContentText(error.getMessage());
+
+            alert.setContentText(
+                    error.getClass().getSimpleName()
+                            + ": "
+                            + error.getMessage()
+            );
 
             alert.showAndWait();
         }
     }
-
 }

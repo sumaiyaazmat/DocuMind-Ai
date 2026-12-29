@@ -1,25 +1,28 @@
 
 package com.documind.controller;
 
-import com.documind.document.PdfReader;
-import com.documind.dsa.InvertedIndex;
-import com.documind.dsa.Trie;
-import com.documind.preprocessing.TextProcessor;
+import com.documind.document.DocumentData;
+import com.documind.document.DocumentReader;
 import com.documind.service.DocumentSearchService;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
-import javafx.application.Platform;
 import javafx.concurrent.Task;
+import javafx.collections.FXCollections;
+import javafx.collections.ObservableList;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.control.*;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 import javafx.stage.FileChooser;
 import javafx.stage.Stage;
+import javafx.geometry.Insets;
+import javafx.geometry.Pos;
 
 import java.io.File;
 import java.io.IOException;
@@ -29,10 +32,12 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.Map;
 
 public class chatcontroller {
 
+    // FXML Components
     @FXML
     private Button logoutButton;
 
@@ -55,190 +60,362 @@ public class chatcontroller {
     private Label statusLabel;
 
     @FXML
+    private Label userLabel;
+
+    @FXML
     private VBox messageContainer;
 
     @FXML
     private ScrollPane chatScrollPane;
 
+    @FXML
+    private ListView<DocumentData> documentListView;
 
-    // Document Variables
 
-    private File selectedPDF;
+    // Multiple uploaded documents
+    private final ObservableList<DocumentData> documents =
+            FXCollections.observableArrayList();
 
-    private ArrayList<String> extractedPages = new ArrayList<>();
+    private DocumentData selectedDocument;
 
-    private InvertedIndex invertedIndex;
-
-    private Trie trie = new Trie();
-
-    private DocumentSearchService searchService =
+    // DSA Search Service
+    private final DocumentSearchService searchService =
             new DocumentSearchService();
 
 
-    // HTTP Client for Python Backend
+    // HTTP Client
+    private final HttpClient httpClient =
+            HttpClient.newBuilder()
+                    .connectTimeout(Duration.ofSeconds(10))
+                    .build();
 
-    private final HttpClient httpClient = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(10))
-            .build();
-
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper =
+            new ObjectMapper();
 
     private static final String API_URL =
             "http://127.0.0.1:8000/ask";
 
+
+    // Changes whenever selected document changes.
+    // Prevents an old AI response from appearing in a new chat.
+    private int conversationVersion = 0;
+
+    private boolean requestInProgress = false;
+
+
+    // Initialize
     @FXML
-    private Label userLabel;
+    public void initialize() {
 
-    public void setUserName(String name) {
-        userLabel.setText("Welcome, " + name);
+        documentListView.setItems(documents);
+
+        // Display document names in ListView
+        documentListView.setCellFactory(list -> new ListCell<>() {
+
+            @Override
+            protected void updateItem(DocumentData document,
+                                      boolean empty) {
+
+                super.updateItem(document, empty);
+
+                if (empty || document == null) {
+                    setText(null);
+                } else {
+                    setText(
+                            document.getFileName()
+                                    + "  |  "
+                                    + document.getSections().size()
+                                    + " sections"
+                    );
+                }
+            }
+        });
+
+
+        // Document selection listener
+        documentListView.getSelectionModel()
+                .selectedItemProperty()
+                .addListener((observable, oldDocument, newDocument) -> {
+
+                    if (oldDocument != newDocument) {
+                        selectedDocument = newDocument;
+
+                        // New document means new chat
+                        startNewDocumentChat(newDocument);
+                    }
+                });
+
+
+        updateSelectionUI();
     }
-    // Upload PDF
 
+
+    // Set registered user's name
+    public void setUserName(String fullName) {
+
+        if (userLabel != null) {
+
+            if (fullName == null || fullName.trim().isEmpty()) {
+                userLabel.setText("Welcome");
+            } else {
+                userLabel.setText("Welcome, " + fullName);
+            }
+        }
+    }
+
+
+    // Start a separate chat for selected document
+    private void startNewDocumentChat(DocumentData document) {
+
+        // Increase version to invalidate previous pending answers
+        conversationVersion++;
+
+        // Clear previous conversation
+        messageContainer.getChildren().clear();
+
+        if (document == null) {
+
+            fileNameLabel.setText("No document selected");
+
+            addSystemMessage(
+                    "Select a document to start asking questions."
+            );
+
+            updateSelectionUI();
+            return;
+        }
+
+        fileNameLabel.setText(
+                "Selected: " + document.getFileName()
+        );
+
+        addSystemMessage(
+                "You are now chatting with: "
+                        + document.getFileName()
+                        + "\nAsk questions about this document."
+        );
+
+        statusLabel.setText(
+                document.getFileName() + " is ready for questions."
+        );
+
+        updateSelectionUI();
+    }
+
+
+    // Browse and upload multiple files
     @FXML
     private void handleBrowsePDF() {
 
         FileChooser fileChooser = new FileChooser();
 
-        fileChooser.setTitle("Select PDF Document");
+        fileChooser.setTitle("Select Documents");
 
-        fileChooser.getExtensionFilters().add(
+        fileChooser.getExtensionFilters().addAll(
+
                 new FileChooser.ExtensionFilter(
-                        "PDF Files", "*.pdf"
+                        "Supported Documents",
+                        "*.pdf",
+                        "*.docx",
+                        "*.pptx",
+                        "*.txt"
+                ),
+
+                new FileChooser.ExtensionFilter(
+                        "PDF Files",
+                        "*.pdf"
+                ),
+
+                new FileChooser.ExtensionFilter(
+                        "Word Documents",
+                        "*.docx"
+                ),
+
+                new FileChooser.ExtensionFilter(
+                        "PowerPoint Files",
+                        "*.pptx"
+                ),
+
+                new FileChooser.ExtensionFilter(
+                        "Text Files",
+                        "*.txt"
                 )
         );
 
-        File file = fileChooser.showOpenDialog(
-                browseButton.getScene().getWindow()
-        );
+        Stage stage = (Stage) browseButton
+                .getScene()
+                .getWindow();
 
-        if (file == null) {
+        // Multiple file selection enabled
+        java.util.List<File> selectedFiles =
+                fileChooser.showOpenMultipleDialog(stage);
+
+        if (selectedFiles == null || selectedFiles.isEmpty()) {
             return;
         }
 
-        try {
+        int uploadedCount = 0;
 
-            ArrayList<String> pages =
-                    PdfReader.extractPages(file);
+        for (File file : selectedFiles) {
 
-            boolean hasText = false;
+            try {
 
-            for (String page : pages) {
+                // Avoid uploading the same file twice
+                boolean alreadyUploaded = documents.stream()
+                        .anyMatch(document ->
+                                document.getFile().getAbsolutePath()
+                                        .equalsIgnoreCase(
+                                                file.getAbsolutePath()
+                                        )
+                        );
 
-                if (page != null && !page.isBlank()) {
-                    hasText = true;
-                    break;
+                if (alreadyUploaded) {
+                    addSystemMessage(
+                            file.getName() + " is already uploaded."
+                    );
+                    continue;
                 }
-            }
 
-            if (!hasText) {
 
-                showAlert(
-                        "Invalid PDF",
-                        "This PDF does not contain readable text."
+                // Extract document content
+                ArrayList<String> sections =
+                        DocumentReader.extractSections(file);
+
+
+                if (sections == null || sections.isEmpty()) {
+
+                    addSystemMessage(
+                            "No readable content found in "
+                                    + file.getName()
+                    );
+
+                    continue;
+                }
+
+
+                // Create document object and build its DSA structures
+                DocumentData document =
+                        new DocumentData(file, sections);
+
+
+                // Add document to ListView
+                documents.add(document);
+
+                uploadedCount++;
+
+
+            } catch (Exception error) {
+
+                error.printStackTrace();
+
+                addSystemMessage(
+                        "Unable to upload "
+                                + file.getName()
+                                + ": "
+                                + error.getMessage()
                 );
-
-                return;
             }
-
-            selectedPDF = file;
-
-            extractedPages = pages;
-
-            // Build Inverted Index
-
-            invertedIndex = new InvertedIndex();
-
-            invertedIndex.buildIndex(extractedPages);
+        }
 
 
-            // Build Trie
+        if (uploadedCount > 0) {
 
-            trie = new Trie();
+            // Automatically select first document if none is selected
+            if (selectedDocument == null) {
 
-            for (String page : extractedPages) {
+                documentListView.getSelectionModel()
+                        .selectFirst();
 
-                ArrayList<String> words =
-                        TextProcessor.tokenize(page);
+            } else {
 
-                for (String word : words) {
-                    trie.insert(word);
-                }
+                updateSelectionUI();
             }
-
-            System.out.println(
-                    "Trie Suggestions: " +
-                            trie.autocomplete("mach")
-            );
-
-
-            // Update UI
-
-            fileNameLabel.setText(file.getName());
 
             statusLabel.setText(
-                    "PDF uploaded and indexed successfully!"
+                    uploadedCount + " document(s) uploaded successfully."
+            );
+        }
+
+        updateSelectionUI();
+    }
+
+
+    // Update selected document information
+    private void updateSelectionUI() {
+
+        boolean hasDocument = selectedDocument != null;
+
+        removeButton.setDisable(!hasDocument);
+
+        sendButton.setDisable(
+                !hasDocument || requestInProgress
+        );
+
+        questionField.setDisable(
+                !hasDocument || requestInProgress
+        );
+
+        browseButton.setDisable(false);
+    }
+
+
+    // Remove selected document
+    @FXML
+    private void handleRemovePDF() {
+
+        DocumentData document = selectedDocument;
+
+        if (document == null) {
+            return;
+        }
+
+        int selectedIndex =
+                documentListView.getSelectionModel()
+                        .getSelectedIndex();
+
+        documents.remove(document);
+
+        selectedDocument = null;
+
+        // Clear the current chat
+        conversationVersion++;
+
+        messageContainer.getChildren().clear();
+
+        if (!documents.isEmpty()) {
+
+            int nextIndex = Math.min(
+                    selectedIndex,
+                    documents.size() - 1
             );
 
-            questionField.setDisable(false);
+            documentListView.getSelectionModel()
+                    .select(nextIndex);
 
-            sendButton.setDisable(false);
+        } else {
 
-            removeButton.setDisable(false);
+            fileNameLabel.setText("No document selected");
+
+            statusLabel.setText(
+                    "Upload a document to start asking questions."
+            );
 
             addSystemMessage(
-                    "Your document has been uploaded successfully. " +
-                            "You can now ask questions about it."
+                    "Document removed. Upload another document to continue."
             );
 
-        } catch (IOException e) {
-
-            showAlert(
-                    "Upload Error",
-                    "Unable to read PDF: " + e.getMessage()
-            );
-
-            e.printStackTrace();
+            updateSelectionUI();
         }
     }
 
 
-    // Remove PDF
-
-    @FXML
-    private void handleRemovePDF() {
-
-        selectedPDF = null;
-
-        extractedPages.clear();
-
-        invertedIndex = null;
-
-        trie = new Trie();
-
-        fileNameLabel.setText("No document selected");
-
-        statusLabel.setText(
-                "Upload a PDF to get started."
-        );
-
-        questionField.clear();
-
-        questionField.setDisable(true);
-
-        sendButton.setDisable(true);
-
-        removeButton.setDisable(true);
-
-        addSystemMessage(
-                "Document removed. Please upload another PDF."
-        );
-    }
-
-
-    // Send Question
-
+    // Send question
     @FXML
     private void handleSendMessage() {
+
+        if (requestInProgress) {
+            return;
+        }
 
         String question = questionField.getText().trim();
 
@@ -246,197 +423,214 @@ public class chatcontroller {
             return;
         }
 
-        if (selectedPDF == null || invertedIndex == null) {
+        if (selectedDocument == null) {
 
             showAlert(
-                    "No Document",
-                    "Please upload a PDF first."
+                    "No Document Selected",
+                    "Please select a document first."
             );
 
             return;
         }
 
-        addUserMessage(question);
+
+        // Capture current document and conversation version
+        DocumentData currentDocument = selectedDocument;
+
+        int currentVersion = conversationVersion;
+
 
         questionField.clear();
 
-        // Prevent multiple requests
+        addUserMessage(question);
 
-        sendButton.setDisable(true);
 
-        questionField.setDisable(true);
-
-        statusLabel.setText("Generating AI answer...");
-
-        try {
-
-            // Retrieve relevant PDF content using DSA
-
-            ArrayList<String> results =
-                    searchService.search(
-                            extractedPages,
-                            invertedIndex,
-                            question
-                    );
-
-            if (results.isEmpty()) {
-
-                addSystemMessage(
-                        "No relevant information was found " +
-                                "in the uploaded document."
+        // DSA-based document search
+        ArrayList<String> searchResults =
+                searchService.search(
+                        currentDocument.getSections(),
+                        currentDocument.getInvertedIndex(),
+                        question,
+                        currentDocument.getFile()
                 );
 
-                sendButton.setDisable(false);
 
-                questionField.setDisable(false);
-
-                statusLabel.setText("Ready");
-
-                return;
-            }
-
-            // Prepare context for Llama
-
-            StringBuilder contextBuilder = new StringBuilder();
-
-            for (String result : results) {
-
-                contextBuilder.append(result);
-                contextBuilder.append("\n\n");
-            }
-
-            String context = contextBuilder.toString();
-
-            // Call Python API in background
-
-            Task<String> aiTask = new Task<>() {
-
-                @Override
-                protected String call() throws Exception {
-
-                    return getAIAnswer(question, context);
-                }
-            };
-
-
-            aiTask.setOnSucceeded(event -> {
-
-                String answer = aiTask.getValue();
-
-                addResultMessage(answer);
-
-                // Display retrieved sources and page references
-
-                addSystemMessage(
-                        "Retrieved document sources:\n\n" + context
-                );
-
-                sendButton.setDisable(false);
-
-                questionField.setDisable(false);
-
-                statusLabel.setText("Ready");
-
-                questionField.requestFocus();
-            });
-
-
-            aiTask.setOnFailed(event -> {
-
-                Throwable error = aiTask.getException();
-
-                addSystemMessage(
-                        "Unable to generate AI answer: " +
-                                error.getMessage()
-                );
-
-                sendButton.setDisable(false);
-
-                questionField.setDisable(false);
-
-                statusLabel.setText("AI request failed");
-
-                error.printStackTrace();
-            });
-
-
-            Thread thread = new Thread(aiTask);
-
-            thread.setDaemon(true);
-
-            thread.start();
-
-        } catch (Exception e) {
+        if (searchResults == null || searchResults.isEmpty()
+                || searchResults.get(0)
+                .startsWith("No relevant information found")) {
 
             addSystemMessage(
-                    "An error occurred while retrieving document content."
+                    "No relevant information found in "
+                            + currentDocument.getFileName()
+                            + " for this question."
             );
 
-            sendButton.setDisable(false);
-
-            questionField.setDisable(false);
-
-            statusLabel.setText("Search failed");
-
-            e.printStackTrace();
+            return;
         }
+
+
+        // Build context from ranked DSA results
+        StringBuilder contextBuilder = new StringBuilder();
+
+        for (String result : searchResults) {
+
+            contextBuilder.append(result)
+                    .append("\n\n");
+        }
+
+        String context = contextBuilder.toString();
+
+
+        // Start AI request in background
+        requestAIAnswer(
+                question,
+                context,
+                currentDocument,
+                currentVersion
+        );
     }
 
 
-    // Connect Java with FastAPI and Ollama
+    // Send question and retrieved context to FastAPI
+    private void requestAIAnswer(
+            String question,
+            String context,
+            DocumentData currentDocument,
+            int currentVersion) {
 
+        requestInProgress = true;
+
+        setBusy(true);
+
+        addSystemMessage("Finding an answer...");
+
+
+        Task<String> aiTask = new Task<>() {
+
+            @Override
+            protected String call() throws Exception {
+
+                return getAIAnswer(question, context);
+            }
+        };
+
+
+        aiTask.setOnSucceeded(event -> {
+
+            requestInProgress = false;
+
+            // Ignore response if user switched documents
+            if (currentVersion != conversationVersion) {
+                setBusy(false);
+                return;
+            }
+
+            setBusy(false);
+
+            String answer = aiTask.getValue();
+
+            addAIAnswer(
+                    answer,
+                    currentDocument.getFileName()
+            );
+
+        });
+
+
+        aiTask.setOnFailed(event -> {
+
+            requestInProgress = false;
+
+            if (currentVersion != conversationVersion) {
+                setBusy(false);
+                return;
+            }
+
+            setBusy(false);
+
+            Throwable error = aiTask.getException();
+
+            error.printStackTrace();
+
+            addSystemMessage(
+                    "Unable to get AI answer. "
+                            + "Please check whether the backend is running."
+            );
+        });
+
+
+        Thread thread = new Thread(aiTask);
+
+        thread.setDaemon(true);
+
+        thread.start();
+    }
+
+
+    // FastAPI request
     private String getAIAnswer(
             String question,
-            String context
-    ) throws Exception {
+            String context) throws Exception {
 
-        // Create JSON request body
+        Map<String, String> requestData = new HashMap<>();
 
-        String requestBody = objectMapper.writeValueAsString(
-                Map.of(
-                        "question", question,
-                        "context", context
-                )
-        );
+        requestData.put("question", question);
 
-        // Create HTTP request
+        requestData.put("context", context);
+
+
+        String requestBody =
+                objectMapper.writeValueAsString(requestData);
+
 
         HttpRequest request = HttpRequest.newBuilder()
+
                 .uri(URI.create(API_URL))
-                .header("Content-Type", "application/json")
-                .timeout(Duration.ofSeconds(180))
+
+                .timeout(Duration.ofSeconds(120))
+
+                .header(
+                        "Content-Type",
+                        "application/json"
+                )
+
                 .POST(
                         HttpRequest.BodyPublishers.ofString(requestBody)
                 )
+
                 .build();
 
-        // Send request to Python backend
 
-        HttpResponse<String> response = httpClient.send(
-                request,
-                HttpResponse.BodyHandlers.ofString()
-        );
+        HttpResponse<String> response =
+                httpClient.send(
+                        request,
+                        HttpResponse.BodyHandlers.ofString()
+                );
 
-        if (response.statusCode() != 200) {
+
+        if (response.statusCode() < 200
+                || response.statusCode() >= 300) {
 
             throw new IOException(
-                    "Backend Error (" +
-                            response.statusCode() +
-                            "): " + response.body()
+                    "Backend error: HTTP "
+                            + response.statusCode()
+                            + " - "
+                            + response.body()
             );
         }
 
-        // Read JSON response
 
         JsonNode jsonResponse =
                 objectMapper.readTree(response.body());
 
-        JsonNode answerNode = jsonResponse.get("answer");
+        JsonNode answerNode =
+                jsonResponse.get("answer");
+
 
         if (answerNode == null || answerNode.isNull()) {
 
             throw new IOException(
-                    "AI answer was not received from backend."
+                    "Answer field not found in backend response."
             );
         }
 
@@ -444,93 +638,159 @@ public class chatcontroller {
     }
 
 
-    // Display User Message
-
+    // User message
     private void addUserMessage(String message) {
 
-        Label messageLabel = new Label(message);
+        Label label = new Label(message);
 
-        messageLabel.setWrapText(true);
+        label.setWrapText(true);
 
-        messageLabel.setMaxWidth(850);
+        label.setMaxWidth(600);
 
-        messageLabel.setStyle(
-                "-fx-background-color: #A3B18A;" +
-                        "-fx-text-fill: #263A32;" +
-                        "-fx-padding: 12;" +
-                        "-fx-background-radius: 12;" +
-                        "-fx-font-size: 14px;"
+        label.setStyle(
+                "-fx-background-color: #DDE5D3;"
+                        + "-fx-text-fill: #263A32;"
+                        + "-fx-padding: 12px;"
+                        + "-fx-background-radius: 12px;"
+                        + "-fx-font-size: 13px;"
         );
 
-        messageContainer.getChildren().add(messageLabel);
+
+        HBox container = new HBox(label);
+
+        container.setAlignment(Pos.CENTER_RIGHT);
+
+        container.setPadding(
+                new Insets(5, 5, 5, 40)
+        );
+
+        messageContainer.getChildren().add(container);
 
         scrollToBottom();
     }
 
 
-    // Display AI Answer
+    // AI answer
+    private void addAIAnswer(
+            String answer,
+            String documentName) {
 
-    private void addResultMessage(String message) {
-
-        Label resultLabel = new Label(message);
-
-        resultLabel.setWrapText(true);
-
-        resultLabel.setMaxWidth(850);
-
-        resultLabel.setStyle(
-                "-fx-background-color: #F5F1E8;" +
-                        "-fx-text-fill: #343A36;" +
-                        "-fx-padding: 14;" +
-                        "-fx-background-radius: 10;" +
-                        "-fx-font-size: 13px;"
+        Label sourceLabel = new Label(
+                "Source: " + documentName
         );
 
-        messageContainer.getChildren().add(resultLabel);
+        sourceLabel.setStyle(
+                "-fx-text-fill: #71816F;"
+                        + "-fx-font-size: 11px;"
+        );
+
+
+        Label answerLabel = new Label(answer);
+
+        answerLabel.setWrapText(true);
+
+        answerLabel.setMaxWidth(650);
+
+        answerLabel.setStyle(
+                "-fx-background-color: #F1F3ED;"
+                        + "-fx-text-fill: #344E41;"
+                        + "-fx-padding: 14px;"
+                        + "-fx-background-radius: 12px;"
+                        + "-fx-font-size: 13px;"
+        );
+
+
+        VBox answerBox = new VBox(
+                6,
+                sourceLabel,
+                answerLabel
+        );
+
+        answerBox.setMaxWidth(700);
+
+
+        HBox container = new HBox(answerBox);
+
+        container.setAlignment(Pos.CENTER_LEFT);
+
+        container.setPadding(
+                new Insets(5, 40, 5, 5)
+        );
+
+
+        messageContainer.getChildren().add(container);
 
         scrollToBottom();
     }
 
 
-    // Display System Message
-
+    // System message
     private void addSystemMessage(String message) {
 
-        Label systemLabel = new Label(message);
+        Label label = new Label(message);
 
-        systemLabel.setWrapText(true);
+        label.setWrapText(true);
 
-        systemLabel.setMaxWidth(850);
+        label.setMaxWidth(700);
 
-        systemLabel.setStyle(
-                "-fx-background-color: #FFFFFF;" +
-                        "-fx-text-fill: #526052;" +
-                        "-fx-padding: 12;" +
-                        "-fx-background-radius: 10;" +
-                        "-fx-font-size: 13px;"
+        label.setStyle(
+                "-fx-text-fill: #71816F;"
+                        + "-fx-font-size: 12px;"
+                        + "-fx-padding: 8px;"
+                        + "-fx-background-color: #F5F6F2;"
+                        + "-fx-background-radius: 8px;"
         );
 
-        messageContainer.getChildren().add(systemLabel);
+
+        HBox container = new HBox(label);
+
+        container.setAlignment(Pos.CENTER);
+
+        container.setPadding(
+                new Insets(5, 10, 5, 10)
+        );
+
+
+        messageContainer.getChildren().add(container);
 
         scrollToBottom();
     }
 
 
-    // Scroll Chat to Bottom
-
+    // Scroll to latest message
     private void scrollToBottom() {
 
-        if (chatScrollPane != null) {
+        javafx.application.Platform.runLater(() -> {
 
-            Platform.runLater(
-                    () -> chatScrollPane.setVvalue(1.0)
+            chatScrollPane.layout();
+
+            chatScrollPane.setVvalue(1.0);
+        });
+    }
+
+
+    // Disable input while AI is processing
+    private void setBusy(boolean busy) {
+
+        requestInProgress = busy;
+
+        updateSelectionUI();
+
+        if (busy) {
+
+            statusLabel.setText("DocuMind is preparing your answer...");
+
+        } else if (selectedDocument != null) {
+
+            statusLabel.setText(
+                    selectedDocument.getFileName()
+                            + " is ready for questions."
             );
         }
     }
 
 
     // Logout
-
     @FXML
     private void handleLogout() {
 
@@ -550,25 +810,26 @@ public class chatcontroller {
 
             stage.setScene(scene);
 
-            stage.setTitle("DocuMind");
+            stage.setTitle("DocuMind AI - Login");
 
-            stage.show();
+            stage.centerOnScreen();
 
-        } catch (IOException e) {
+        } catch (Exception error) {
+
+            error.printStackTrace();
 
             showAlert(
                     "Logout Error",
-                    "Unable to return to login screen."
+                    error.getMessage()
             );
-
-            e.printStackTrace();
         }
     }
 
 
-    // Alert Helper
-
-    private void showAlert(String title, String message) {
+    // Alert
+    private void showAlert(
+            String title,
+            String message) {
 
         Alert alert = new Alert(
                 Alert.AlertType.INFORMATION
