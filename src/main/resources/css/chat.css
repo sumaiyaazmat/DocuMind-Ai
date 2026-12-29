@@ -105,32 +105,61 @@
     -fx-background-color: #B6C39F;
 }
 
-/* Document ListView */
-.document-list {
+/* Document Chips Area */
+.doc-chips-scroll {
     -fx-background-color: #F7F9F4;
+    -fx-background: #F7F9F4;
     -fx-background-radius: 10px;
     -fx-border-color: #CFD8C6;
     -fx-border-radius: 10px;
     -fx-border-width: 1px;
-    -fx-padding: 4px;
 }
 
-.document-list .list-cell {
+.doc-chips-scroll > .viewport {
+    -fx-background-color: #F7F9F4;
+    -fx-background-radius: 10px;
+}
+
+.doc-chips-pane {
     -fx-background-color: transparent;
-    -fx-text-fill: #2E3F35;
-    -fx-padding: 8 12 8 12;
-    -fx-background-radius: 7px;
-    -fx-font-size: 13px;
 }
 
-.document-list .list-cell:filled:hover {
-    -fx-background-color: #E6EDE0;
+.doc-chip {
+    -fx-background-color: #2B2D2F;
+    -fx-background-radius: 16px;
+    -fx-padding: 10 14 10 14;
+    -fx-min-width: 160px;
+    -fx-max-width: 210px;
+    -fx-cursor: hand;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.14), 8, 0, 0, 2);
 }
 
-.document-list .list-cell:filled:selected,
-.document-list .list-cell:filled:selected:focused {
+.doc-chip:hover {
+    -fx-background-color: #3B4942;
+}
+
+.doc-chip-selected {
     -fx-background-color: #344E41;
+    -fx-border-color: #A3B18A;
+    -fx-border-width: 1.5px;
+    -fx-border-radius: 16px;
+}
+
+.doc-chip-type {
+    -fx-text-fill: #B8C0C8;
+    -fx-font-size: 11px;
+    -fx-font-weight: bold;
+}
+
+.doc-chip-title {
     -fx-text-fill: #FFFFFF;
+    -fx-font-size: 13px;
+    -fx-font-weight: bold;
+}
+
+.doc-chip-meta {
+    -fx-text-fill: #A3B18A;
+    -fx-font-size: 11px;
 }
 
 /* Chat ScrollPane */
@@ -152,7 +181,7 @@
     -fx-background-color: transparent;
 }
 
-/* Thin ScrollBars (Document List + Chat ScrollPane) */
+/* Thin ScrollBars */
 .scroll-bar:vertical,
 .scroll-bar:horizontal {
     -fx-background-color: transparent;

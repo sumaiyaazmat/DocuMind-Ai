@@ -8,21 +8,22 @@ import com.documind.service.DocumentSearchService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import javafx.application.Platform;
 import javafx.concurrent.Task;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
+import javafx.geometry.Insets;
+import javafx.geometry.Pos;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.control.*;
 import javafx.scene.layout.HBox;
-import javafx.scene.layout.Priority;
+import javafx.scene.layout.TilePane;
 import javafx.scene.layout.VBox;
 import javafx.stage.FileChooser;
 import javafx.stage.Stage;
-import javafx.geometry.Insets;
-import javafx.geometry.Pos;
 
 import java.io.File;
 import java.io.IOException;
@@ -35,9 +36,13 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
 
+
 public class chatcontroller {
 
-    // FXML Components
+    // =====================================
+    // FXML COMPONENTS
+    // =====================================
+
     @FXML
     private Button logoutButton;
 
@@ -69,21 +74,34 @@ public class chatcontroller {
     private ScrollPane chatScrollPane;
 
     @FXML
-    private ListView<DocumentData> documentListView;
+    private TilePane documentChipsPane;
+
+    @FXML
+    private ScrollPane documentChipsScrollPane;
 
 
-    // Multiple uploaded documents
+    // =====================================
+    // MULTIPLE DOCUMENTS
+    // =====================================
+
     private final ObservableList<DocumentData> documents =
             FXCollections.observableArrayList();
 
     private DocumentData selectedDocument;
 
-    // DSA Search Service
+
+    // =====================================
+    // DSA SEARCH SERVICE
+    // =====================================
+
     private final DocumentSearchService searchService =
             new DocumentSearchService();
 
 
-    // HTTP Client
+    // =====================================
+    // HTTP CLIENT
+    // =====================================
+
     private final HttpClient httpClient =
             HttpClient.newBuilder()
                     .connectTimeout(Duration.ofSeconds(10))
@@ -96,78 +114,104 @@ public class chatcontroller {
             "http://127.0.0.1:8000/ask";
 
 
-    // Changes whenever selected document changes.
-    // Prevents an old AI response from appearing in a new chat.
+    // =====================================
+    // CONVERSATION MANAGEMENT
+    // =====================================
+
     private int conversationVersion = 0;
 
     private boolean requestInProgress = false;
 
 
-    // Initialize
+    // =====================================
+    // INITIALIZE
+    // =====================================
+
     @FXML
     public void initialize() {
 
-        documentListView.setItems(documents);
-
-        // Display document names in ListView
-        documentListView.setCellFactory(list -> new ListCell<>() {
-
-            @Override
-            protected void updateItem(DocumentData document,
-                                      boolean empty) {
-
-                super.updateItem(document, empty);
-
-                if (empty || document == null) {
-                    setText(null);
-                } else {
-                    setText(
-                            document.getFileName()
-                                    + "  |  "
-                                    + document.getSections().size()
-                                    + " sections"
-                    );
-                }
-            }
-        });
-
-
-        // Document selection listener
-        documentListView.getSelectionModel()
-                .selectedItemProperty()
-                .addListener((observable, oldDocument, newDocument) -> {
-
-                    if (oldDocument != newDocument) {
-                        selectedDocument = newDocument;
-
-                        // New document means new chat
-                        startNewDocumentChat(newDocument);
-                    }
-                });
-
+        updateDocumentChips();
 
         updateSelectionUI();
     }
 
 
-    // Set registered user's name
+    // =====================================
+    // UPDATE DOCUMENT CHIPS
+    // =====================================
+
+    private void updateDocumentChips() {
+
+        documentChipsPane.getChildren().clear();
+
+        for (DocumentData document : documents) {
+
+            Button documentButton = new Button(
+                    document.getFileName()
+            );
+
+            documentButton.getStyleClass().add("document-chip");
+
+            documentButton.setTooltip(
+                    new Tooltip(
+                            document.getFileName()
+                                    + " | "
+                                    + document.getSections().size()
+                                    + " sections"
+                    )
+            );
+
+            if (selectedDocument == document) {
+
+                documentButton.getStyleClass()
+                        .add("selected-document-chip");
+            }
+
+            documentButton.setOnAction(event -> {
+
+                if (selectedDocument != document) {
+
+                    selectedDocument = document;
+
+                    startNewDocumentChat(document);
+
+                }
+
+                updateDocumentChips();
+                updateSelectionUI();
+            });
+
+            documentChipsPane.getChildren().add(documentButton);
+        }
+    }
+
+
+    // =====================================
+    // SET USER NAME
+    // =====================================
+
     public void setUserName(String fullName) {
 
         if (userLabel != null) {
 
             if (fullName == null || fullName.trim().isEmpty()) {
+
                 userLabel.setText("Welcome");
+
             } else {
+
                 userLabel.setText("Welcome, " + fullName);
             }
         }
     }
 
 
-    // Start a separate chat for selected document
+    // =====================================
+    // START NEW DOCUMENT CHAT
+    // =====================================
+
     private void startNewDocumentChat(DocumentData document) {
 
-        // Increase version to invalidate previous pending answers
         conversationVersion++;
 
         // Clear previous conversation
@@ -181,7 +225,9 @@ public class chatcontroller {
                     "Select a document to start asking questions."
             );
 
+            updateDocumentChips();
             updateSelectionUI();
+
             return;
         }
 
@@ -199,11 +245,15 @@ public class chatcontroller {
                 document.getFileName() + " is ready for questions."
         );
 
+        updateDocumentChips();
         updateSelectionUI();
     }
 
 
-    // Browse and upload multiple files
+    // =====================================
+    // BROWSE AND UPLOAD DOCUMENTS
+    // =====================================
+
     @FXML
     private void handleBrowsePDF() {
 
@@ -242,25 +292,31 @@ public class chatcontroller {
                 )
         );
 
+
         Stage stage = (Stage) browseButton
                 .getScene()
                 .getWindow();
 
-        // Multiple file selection enabled
+
+        // Multiple file selection
         java.util.List<File> selectedFiles =
                 fileChooser.showOpenMultipleDialog(stage);
 
+
         if (selectedFiles == null || selectedFiles.isEmpty()) {
+
             return;
         }
 
+
         int uploadedCount = 0;
+
 
         for (File file : selectedFiles) {
 
             try {
 
-                // Avoid uploading the same file twice
+                // Prevent duplicate uploads
                 boolean alreadyUploaded = documents.stream()
                         .anyMatch(document ->
                                 document.getFile().getAbsolutePath()
@@ -269,10 +325,13 @@ public class chatcontroller {
                                         )
                         );
 
+
                 if (alreadyUploaded) {
+
                     addSystemMessage(
                             file.getName() + " is already uploaded."
                     );
+
                     continue;
                 }
 
@@ -293,12 +352,11 @@ public class chatcontroller {
                 }
 
 
-                // Create document object and build its DSA structures
+                // Create document and build DSA structures
                 DocumentData document =
                         new DocumentData(file, sections);
 
 
-                // Add document to ListView
                 documents.add(document);
 
                 uploadedCount++;
@@ -320,11 +378,14 @@ public class chatcontroller {
 
         if (uploadedCount > 0) {
 
-            // Automatically select first document if none is selected
-            if (selectedDocument == null) {
+            updateDocumentChips();
 
-                documentListView.getSelectionModel()
-                        .selectFirst();
+            // Automatically select first document
+            if (selectedDocument == null && !documents.isEmpty()) {
+
+                selectedDocument = documents.get(0);
+
+                startNewDocumentChat(selectedDocument);
 
             } else {
 
@@ -336,11 +397,15 @@ public class chatcontroller {
             );
         }
 
+        updateDocumentChips();
         updateSelectionUI();
     }
 
 
-    // Update selected document information
+    // =====================================
+    // UPDATE SELECTION UI
+    // =====================================
+
     private void updateSelectionUI() {
 
         boolean hasDocument = selectedDocument != null;
@@ -359,28 +424,34 @@ public class chatcontroller {
     }
 
 
-    // Remove selected document
+    // =====================================
+    // REMOVE SELECTED DOCUMENT
+    // =====================================
+
     @FXML
     private void handleRemovePDF() {
 
         DocumentData document = selectedDocument;
 
         if (document == null) {
+
             return;
         }
 
-        int selectedIndex =
-                documentListView.getSelectionModel()
-                        .getSelectedIndex();
+
+        int selectedIndex = documents.indexOf(document);
+
 
         documents.remove(document);
 
         selectedDocument = null;
 
-        // Clear the current chat
         conversationVersion++;
 
+
+        // Clear current chat
         messageContainer.getChildren().clear();
+
 
         if (!documents.isEmpty()) {
 
@@ -389,8 +460,9 @@ public class chatcontroller {
                     documents.size() - 1
             );
 
-            documentListView.getSelectionModel()
-                    .select(nextIndex);
+            selectedDocument = documents.get(nextIndex);
+
+            startNewDocumentChat(selectedDocument);
 
         } else {
 
@@ -406,22 +478,33 @@ public class chatcontroller {
 
             updateSelectionUI();
         }
+
+        updateDocumentChips();
+        updateSelectionUI();
     }
 
 
-    // Send question
+    // =====================================
+    // SEND QUESTION
+    // =====================================
+
     @FXML
     private void handleSendMessage() {
 
         if (requestInProgress) {
+
             return;
         }
+
 
         String question = questionField.getText().trim();
 
+
         if (question.isEmpty()) {
+
             return;
         }
+
 
         if (selectedDocument == null) {
 
@@ -434,7 +517,7 @@ public class chatcontroller {
         }
 
 
-        // Capture current document and conversation version
+        // Capture selected document and conversation version
         DocumentData currentDocument = selectedDocument;
 
         int currentVersion = conversationVersion;
@@ -445,17 +528,36 @@ public class chatcontroller {
         addUserMessage(question);
 
 
-        // DSA-based document search
-        ArrayList<String> searchResults =
-                searchService.search(
-                        currentDocument.getSections(),
-                        currentDocument.getInvertedIndex(),
-                        question,
-                        currentDocument.getFile()
-                );
+        // =====================================
+        // DSA-BASED DOCUMENT SEARCH
+        // =====================================
+
+        ArrayList<String> searchResults;
+
+        try {
+
+            searchResults = searchService.search(
+                    currentDocument.getSections(),
+                    currentDocument.getInvertedIndex(),
+                    question,
+                    currentDocument.getFile()
+            );
+
+        } catch (Exception error) {
+
+            error.printStackTrace();
+
+            addSystemMessage(
+                    "An error occurred while searching the document."
+            );
+
+            return;
+        }
 
 
-        if (searchResults == null || searchResults.isEmpty()
+        // Check search results
+        if (searchResults == null
+                || searchResults.isEmpty()
                 || searchResults.get(0)
                 .startsWith("No relevant information found")) {
 
@@ -469,8 +571,15 @@ public class chatcontroller {
         }
 
 
-        // Build context from ranked DSA results
+        // =====================================
+        // BUILD AI CONTEXT
+        // =====================================
+
+        // Complete ranked content goes to AI.
+        // Full content is NOT displayed in chat.
+
         StringBuilder contextBuilder = new StringBuilder();
+
 
         for (String result : searchResults) {
 
@@ -478,25 +587,35 @@ public class chatcontroller {
                     .append("\n\n");
         }
 
+
         String context = contextBuilder.toString();
 
 
-        // Start AI request in background
+        // =====================================
+        // REQUEST AI ANSWER
+        // =====================================
+
         requestAIAnswer(
                 question,
                 context,
                 currentDocument,
-                currentVersion
+                currentVersion,
+                searchResults
         );
     }
 
 
-    // Send question and retrieved context to FastAPI
+    // =====================================
+    // REQUEST AI ANSWER
+    // =====================================
+
     private void requestAIAnswer(
             String question,
             String context,
             DocumentData currentDocument,
-            int currentVersion) {
+            int currentVersion,
+            ArrayList<String> searchResults) {
+
 
         requestInProgress = true;
 
@@ -515,36 +634,51 @@ public class chatcontroller {
         };
 
 
+        // AI request successful
         aiTask.setOnSucceeded(event -> {
 
             requestInProgress = false;
 
-            // Ignore response if user switched documents
+
+            // Ignore old document response
             if (currentVersion != conversationVersion) {
-                setBusy(false);
+
+                updateSelectionUI();
+
                 return;
             }
+
 
             setBusy(false);
 
             String answer = aiTask.getValue();
 
+
+            // FIRST: Display AI answer
             addAIAnswer(
                     answer,
                     currentDocument.getFileName()
             );
 
+
+            // SECOND: Display only top 3 relevant pages
+            addDSAResults(searchResults);
         });
 
 
+        // AI request failed
         aiTask.setOnFailed(event -> {
 
             requestInProgress = false;
 
+
             if (currentVersion != conversationVersion) {
-                setBusy(false);
+
+                updateSelectionUI();
+
                 return;
             }
+
 
             setBusy(false);
 
@@ -552,9 +686,10 @@ public class chatcontroller {
 
             error.printStackTrace();
 
+
             addSystemMessage(
                     "Unable to get AI answer. "
-                            + "Please check whether the backend is running."
+                            + "Please check whether the backend and AI model are running."
             );
         });
 
@@ -567,10 +702,128 @@ public class chatcontroller {
     }
 
 
-    // FastAPI request
+    // =====================================
+    // DISPLAY TOP 3 DSA RESULTS
+    // =====================================
+
+    private void addDSAResults(
+            ArrayList<String> searchResults) {
+
+
+        Label heading = new Label("Relevant Pages");
+
+        heading.setStyle(
+                "-fx-font-size: 12px;"
+                        + "-fx-font-weight: bold;"
+                        + "-fx-text-fill: #71816F;"
+        );
+
+
+        VBox resultsBox = new VBox(8);
+
+        resultsBox.setPadding(new Insets(10));
+
+        resultsBox.setMaxWidth(350);
+
+        resultsBox.setStyle(
+                "-fx-background-color: #F5F6F2;"
+                        + "-fx-background-radius: 10px;"
+        );
+
+
+        resultsBox.getChildren().add(heading);
+
+
+        // Show maximum 3 results
+        int limit = Math.min(3, searchResults.size());
+
+
+        for (int i = 0; i < limit; i++) {
+
+            String result = searchResults.get(i);
+
+
+            // Extract only first line:
+            // Page 3 | Relevance Score: 18
+
+            String[] lines = result.split("\\R", 2);
+
+            String resultHeader = lines[0];
+
+            String[] parts = resultHeader.split("\\|", 2);
+
+
+            String pageReference = parts[0].trim();
+
+            String score = "N/A";
+
+
+            if (parts.length > 1) {
+
+                score = parts[1]
+                        .replace("Relevance Score:", "")
+                        .trim();
+            }
+
+
+            // Rank and page number
+            Label pageLabel = new Label(
+                    "Rank " + (i + 1) + "  |  " + pageReference
+            );
+
+            pageLabel.setStyle(
+                    "-fx-text-fill: #344E41;"
+                            + "-fx-font-size: 12px;"
+                            + "-fx-font-weight: bold;"
+            );
+
+
+            // Relevance score
+            Label scoreLabel = new Label(
+                    "Score: " + score
+            );
+
+            scoreLabel.setStyle(
+                    "-fx-text-fill: #71816F;"
+                            + "-fx-font-size: 11px;"
+            );
+
+
+            HBox row = new HBox(
+                    15,
+                    pageLabel,
+                    scoreLabel
+            );
+
+            row.setAlignment(Pos.CENTER_LEFT);
+
+            resultsBox.getChildren().add(row);
+        }
+
+
+        HBox container = new HBox(resultsBox);
+
+        container.setAlignment(Pos.CENTER_LEFT);
+
+        container.setPadding(
+                new Insets(5, 40, 5, 5)
+        );
+
+
+        messageContainer.getChildren().add(container);
+
+        scrollToBottom();
+    }
+
+
+    // =====================================
+    // FASTAPI REQUEST
+    // =====================================
+
     private String getAIAnswer(
             String question,
             String context) throws Exception {
+
 
         Map<String, String> requestData = new HashMap<>();
 
@@ -623,6 +876,7 @@ public class chatcontroller {
         JsonNode jsonResponse =
                 objectMapper.readTree(response.body());
 
+
         JsonNode answerNode =
                 jsonResponse.get("answer");
 
@@ -634,11 +888,15 @@ public class chatcontroller {
             );
         }
 
+
         return answerNode.asText();
     }
 
 
-    // User message
+    // =====================================
+    // USER MESSAGE
+    // =====================================
+
     private void addUserMessage(String message) {
 
         Label label = new Label(message);
@@ -664,16 +922,21 @@ public class chatcontroller {
                 new Insets(5, 5, 5, 40)
         );
 
+
         messageContainer.getChildren().add(container);
 
         scrollToBottom();
     }
 
 
-    // AI answer
+    // =====================================
+    // AI ANSWER
+    // =====================================
+
     private void addAIAnswer(
             String answer,
             String documentName) {
+
 
         Label sourceLabel = new Label(
                 "Source: " + documentName
@@ -724,7 +987,10 @@ public class chatcontroller {
     }
 
 
-    // System message
+    // =====================================
+    // SYSTEM MESSAGE
+    // =====================================
+
     private void addSystemMessage(String message) {
 
         Label label = new Label(message);
@@ -757,10 +1023,13 @@ public class chatcontroller {
     }
 
 
-    // Scroll to latest message
+    // =====================================
+    // SCROLL TO BOTTOM
+    // =====================================
+
     private void scrollToBottom() {
 
-        javafx.application.Platform.runLater(() -> {
+        Platform.runLater(() -> {
 
             chatScrollPane.layout();
 
@@ -769,16 +1038,22 @@ public class chatcontroller {
     }
 
 
-    // Disable input while AI is processing
+    // =====================================
+    // BUSY STATE
+    // =====================================
+
     private void setBusy(boolean busy) {
 
         requestInProgress = busy;
 
         updateSelectionUI();
 
+
         if (busy) {
 
-            statusLabel.setText("DocuMind is preparing your answer...");
+            statusLabel.setText(
+                    "DocuMind is preparing your answer..."
+            );
 
         } else if (selectedDocument != null) {
 
@@ -790,7 +1065,10 @@ public class chatcontroller {
     }
 
 
-    // Logout
+    // =====================================
+    // LOGOUT
+    // =====================================
+
     @FXML
     private void handleLogout() {
 
@@ -800,11 +1078,14 @@ public class chatcontroller {
                     getClass().getResource("/fxml/login.fxml")
             );
 
+
             Parent root = loader.load();
+
 
             Stage stage = (Stage) logoutButton
                     .getScene()
                     .getWindow();
+
 
             Scene scene = new Scene(root);
 
@@ -813,6 +1094,7 @@ public class chatcontroller {
             stage.setTitle("DocuMind AI - Login");
 
             stage.centerOnScreen();
+
 
         } catch (Exception error) {
 
@@ -826,7 +1108,10 @@ public class chatcontroller {
     }
 
 
-    // Alert
+    // =====================================
+    // ALERT
+    // =====================================
+
     private void showAlert(
             String title,
             String message) {
